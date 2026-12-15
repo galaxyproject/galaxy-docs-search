@@ -74,6 +74,7 @@ def index_info(retriever: GalaxyDocsRetriever) -> dict[str, Any]:
     counts = manifest.collections if manifest else {}
     return {
         "index_version": manifest.built_at if manifest else None,
+        "gtn_commit": manifest.gtn_commit if manifest else None,
         "model": retriever.model,
         "collections": [
             {
@@ -115,7 +116,11 @@ def register_http_routes(mcp: FastMCP, get_retriever: Callable[[], GalaxyDocsRet
         )
         manifest = retriever.manifest
         return JSONResponse(
-            {"index_version": manifest.built_at if manifest else None, "hits": hits}
+            {
+                "index_version": manifest.built_at if manifest else None,
+                "gtn_commit": manifest.gtn_commit if manifest else None,
+                "hits": hits,
+            }
         )
 
 
