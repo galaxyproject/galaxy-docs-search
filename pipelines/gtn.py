@@ -11,12 +11,14 @@ Usage:
 """
 
 import os
+import re
 import logging
 import argparse
 from pathlib import Path
-from typing import List
+from typing import Any, List
 from dotenv import load_dotenv
 
+import yaml
 from langchain_community.document_loaders import DirectoryLoader, TextLoader
 from langchain.schema import Document
 
@@ -31,6 +33,81 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
+LIQUID_TAG_RE = re.compile(r"\{%.*?%\}", re.DOTALL)
+LIQUID_VAR_RE = re.compile(r"\{\{.*?\}\}", re.DOTALL)
+
+
+def _clean_text_item(value: Any) -> str:
+    text = str(value or "")
+    text = LIQUID_TAG_RE.sub("", text)
+    text = LIQUID_VAR_RE.sub("", text)
+    return " ".join(text.split()).strip()
+
+
+def _join_frontmatter_list(value: Any, max_chars: int = 1200) -> str:
+    if isinstance(value, str):
+        items = [_clean_text_item(value)]
+    elif isinstance(value, list):
+        items = [_clean_text_item(item) for item in value]
+    else:
+        return ""
+    joined = " | ".join(item for item in items if item)
+    if len(joined) > max_chars:
+        return joined[: max_chars - 3].rstrip() + "..."
+    return joined
+
+
+def extract_gtn_metadata(source: str, content: str) -> dict[str, str]:
+    """Extract scalar GTN tutorial metadata from path and YAML frontmatter.
+
+    Chroma only accepts scalar metadata values (str/int/float/bool), so list
+    fields (`objectives`, `questions`, `key_points`) are stored as pipe-joined
+    strings alongside a combined `about` summary for citation relevance checks.
+    """
+    metadata: dict[str, str] = {}
+
+    parts = Path(source.replace("\\", "/")).parts
+    for idx, part in enumerate(parts):
+        if part == "tutorials" and idx >= 1 and idx + 1 < len(parts):
+            metadata["topic"] = parts[idx - 1]
+            metadata["tutorial"] = parts[idx + 1]
+            break
+
+    match = FRONTMATTER_RE.match(content)
+    if not match:
+        return metadata
+
+    try:
+        frontmatter = yaml.safe_load(match.group(1))
+    except yaml.YAMLError:
+        return metadata
+    if not isinstance(frontmatter, dict):
+        return metadata
+
+    title = _clean_text_item(frontmatter.get("title"))
+    if title:
+        metadata["title"] = title
+
+    about_parts: list[str] = []
+    for field, label in (
+        ("objectives", "Objectives"),
+        ("questions", "Questions"),
+        ("key_points", "Key points"),
+    ):
+        joined = _join_frontmatter_list(frontmatter.get(field))
+        if joined:
+            metadata[field] = joined
+            about_parts.append(f"{label}: {joined}")
+
+    if about_parts:
+        about = " | ".join(about_parts)
+        if len(about) > 2000:
+            about = about[:1997].rstrip() + "..."
+        metadata["about"] = about
+
+    return metadata
 
 
 class GTNPipeline:
@@ -94,10 +171,15 @@ class GTNPipeline:
             )
             documents = loader.load()
 
-            # Add metadata to identify source
+            # Add metadata to identify source and structured curriculum fields
             for doc in documents:
                 doc.metadata["data_source"] = "gtn"
                 doc.metadata["content_type"] = "tutorial"
+                extracted = extract_gtn_metadata(
+                    str(doc.metadata.get("source", "")),
+                    doc.page_content,
+                )
+                doc.metadata.update(extracted)
 
             logger.info(f"Loaded {len(documents)} GTN tutorials")
             return documents

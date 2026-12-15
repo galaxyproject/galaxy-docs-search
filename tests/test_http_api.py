@@ -24,6 +24,7 @@ class FakeRetriever:
             model="fake-embedder",
             embeddings_base_url="http://stub",
             built_at="2026-09-29T00:00:00Z",
+            gtn_commit="d3c1b5f7fae70000000000000000000000000000",
             collections={
                 "galaxy_faqs": {"chunks": 3, "documents": 2},
                 "gtn_tutorials": {"chunks": 10, "documents": 1},
@@ -101,6 +102,7 @@ class TestRoutes:
     def test_collections_reports_snapshot(self, retriever):
         body = make_client(retriever).get("/v1/collections").json()
         assert body["index_version"] == "2026-09-29T00:00:00Z"
+        assert body["gtn_commit"] == "d3c1b5f7fae70000000000000000000000000000"
         assert body["model"] == "fake-embedder"
         assert [(c["key"], c["chunks"]) for c in body["collections"]] == [
             ("faqs", 3),
@@ -114,6 +116,7 @@ class TestRoutes:
         assert resp.status_code == 200
         body = resp.json()
         assert body["index_version"] == "2026-09-29T00:00:00Z"
+        assert body["gtn_commit"] == "d3c1b5f7fae70000000000000000000000000000"
         assert body["hits"][0]["source_url"] == "https://example.org/faqs"
         assert retriever.calls == [("bowtie2 index", "faqs", 2)]
 
@@ -160,6 +163,15 @@ class TestPublicUrl:
                 "/srv/build/training-material/faqs/galaxy/upload.md",
                 "https://training.galaxyproject.org/training-material/faqs/galaxy/upload.html",
             ),
+            (
+                "faqs/galaxy/datasets_upload.md",
+                "https://training.galaxyproject.org/training-material/faqs/galaxy/datasets_upload.html",
+            ),
+            (
+                "topics/sequence-analysis/tutorials/quality-control/tutorial.md",
+                "https://training.galaxyproject.org/training-material/topics/sequence-analysis/tutorials/quality-control/tutorial.html",
+            ),
+            ("topics/../../etc/passwd.md", None),
             ("https://help.galaxyproject.org/t/x/1", "https://help.galaxyproject.org/t/x/1"),
             ("/home/builder/private/notes.md", None),
         ],

@@ -31,15 +31,24 @@ GTN_CHECKOUT_MARKER = "training-material/"
 def public_url(value: str) -> str | None:
     """Turn a pipeline's `source` into something a consumer can cite.
 
-    GTN and FAQ chunks record the local checkout path they were built from;
-    map those onto the published site and drop any other filesystem path
-    rather than leak the build machine's layout.
+    GTN and FAQ chunks record either the local checkout path they were built
+    from or a repo-relative `topics/...` / `faqs/...` path; map those onto the
+    published site and drop any other filesystem path rather than leak the
+    build machine's layout.
     """
     if value.startswith(("http://", "https://")):
         return value
-    _, marker, rel = value.rpartition(GTN_CHECKOUT_MARKER)
-    if marker and rel.endswith(".md"):
+    normalized = value.replace("\\", "/")
+    _, marker, rel = normalized.rpartition(GTN_CHECKOUT_MARKER)
+    if marker and rel.endswith(".md") and ".." not in Path(rel).parts:
         return GTN_BASE_URL + rel[: -len(".md")] + ".html"
+    if (
+        not normalized.startswith("/")
+        and normalized.startswith(("topics/", "faqs/"))
+        and normalized.endswith(".md")
+        and ".." not in Path(normalized).parts
+    ):
+        return GTN_BASE_URL + normalized[: -len(".md")] + ".html"
     return None
 
 

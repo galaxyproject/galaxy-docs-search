@@ -21,6 +21,7 @@ class Manifest:
     embeddings_base_url: str
     built_at: str
     collections: dict[str, dict[str, int]]
+    gtn_commit: str | None = None
 
 
 class ManifestMismatch(RuntimeError):
@@ -33,11 +34,14 @@ def load(embeddings_dir: Path) -> Manifest | None:
     if not path.exists():
         return None
     data = json.loads(path.read_text())
+    raw_commit = data.get("gtn_commit")
+    gtn_commit = str(raw_commit).strip() if isinstance(raw_commit, str) and raw_commit.strip() else None
     return Manifest(
         model=data.get("model", ""),
         embeddings_base_url=data.get("embeddings_base_url", ""),
         built_at=data.get("built_at", ""),
         collections=data.get("collections", {}),
+        gtn_commit=gtn_commit,
     )
 
 
